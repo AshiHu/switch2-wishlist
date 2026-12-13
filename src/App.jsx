@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 
 const COVER = (id) => `https://images.igdb.com/igdb/image/upload/t_cover_big/${id}.jpg`;
-const STEP = 120; // nombre de jaquettes affichées à la fois
+const STEP = 120;
+const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 
 function useStored(key, initial) {
   const [value, setValue] = useState(() => {
@@ -20,11 +21,26 @@ function useStored(key, initial) {
   return [value, setValue];
 }
 
+function Logo() {
+  return (
+    <svg className="logo" viewBox="0 0 48 48" aria-hidden="true">
+      <rect width="48" height="48" rx="12" fill="#1b1c20" />
+      <rect x="9" y="9" width="13" height="30" rx="6.5" fill="#00b4e6" />
+      <rect x="26" y="9" width="13" height="30" rx="6.5" fill="#ff3b4e" />
+      <path
+        d="M24 31c-5-3.6-8-6.2-8-9.4 0-2.2 1.7-3.8 3.7-3.8 1.9 0 3.3 1.1 4.3 2.7 1-1.6 2.4-2.7 4.3-2.7 2 0 3.7 1.6 3.7 3.8 0 3.2-3 5.8-8 9.4z"
+        fill="#fff"
+      />
+    </svg>
+  );
+}
+
 export default function App() {
   const [games, setGames] = useState([]);
   const [error, setError] = useState("");
+  const [auto, setAuto] = useState({ updated: null, items: {} });
   const [favs, setFavs] = useStored("sw2-favs", {});
-  const [prices, setPrices] = useStored("sw2-prices", {});
+  const [custom, setCustom] = useStored("sw2-prices", {});
   const [tab, setTab] = useState("library");
   const [query, setQuery] = useState("");
   const [genre, setGenre] = useState("");
@@ -36,9 +52,25 @@ export default function App() {
       .then((r) => r.json())
       .then(setGames)
       .catch(() => setError("Impossible de charger games.json. Lance d’abord « npm run fetch-games »."));
+    fetch("./prices.json")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j && j.items && setAuto(j))
+      .catch(() => {});
   }, []);
 
-  const genres = useMemo(() => [...new Set(games.map((g) => g.g))].sort((a, b) => a.localeCompare(b, "fr")), [games]);
+  // prix du jeu : saisie manuelle si elle existe, sinon prix eShop (promo comprise)
+  const info = (g) => {
+    const a = auto.items[g.id];
+    const base = a ? (a.d ?? a.p) : null;
+    const manual = custom[g.id];
+    const hasManual = manual !== undefined && manual !== "";
+    return { base, promo: !!a?.d && !hasManual, price: hasManual ? Number(manual) : base };
+  };
+
+  const genres = useMemo(
+    () => [...new Set(games.map((g) => g.g))].sort((a, b) => a.localeCompare(b, "fr")),
+    [games]
+  );
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -46,98 +78,121 @@ export default function App() {
       (g) => (tab === "library" || favs[g.id]) && (!genre || g.g === genre) && g.n.toLowerCase().includes(q)
     );
     if (sort === "name") out.sort((a, b) => a.n.localeCompare(b.n, "fr"));
-    if (sort === "price") out.sort((a, b) => (prices[b.id] || 0) - (prices[a.id] || 0));
+    if (sort === "price") out.sort((a, b) => (info(b).price || 0) - (info(a).price || 0));
     return out;
-  }, [games, favs, prices, tab, query, genre, sort]);
+  }, [games, favs, custom, auto, tab, query, genre, sort]);
 
-  const favCount = games.filter((g) => favs[g.id]).length;
-  const total = games.reduce((sum, g) => sum + (favs[g.id] ? Number(prices[g.id]) || 0 : 0), 0);
+  const wished = games.filter((g) => favs[g.id]);
+  const total = wished.reduce((s, g) => s + (info(g).price || 0), 0);
+  const missing = wished.filter((g) => info(g).price == null).length;
 
   useEffect(() => setShown(STEP), [tab, query, genre, sort]);
 
   return (
-    <main>
-      <header>
-        <h1>Ma wishlist Switch 2</h1>
-        <p className="count">{games.length} jeux dans la bibliothèque</p>
+    <>
+      <header className="top">
+        <div className="brand">
+          <Logo />
+          <div>
+            <h1>Ma wishlist Switch 2</h1>
+            <p className="sub">
+              {games.length.toLocaleString("fr-FR")} jeux
+              {auto.updated ? ` · prix eShop France du ${auto.updated.split("-").reverse().join("/")}` : ""}
+            </p>
+          </div>
+        </div>
+        <div className="tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "library"} className={tab === "library" ? "on" : ""} onClick={() => setTab("library")}>
+            Bibliothèque
+          </button>
+          <button role="tab" aria-selected={tab === "wish"} className={tab === "wish" ? "on" : ""} onClick={() => setTab("wish")}>
+            ♥ Mes souhaits <span className="pill">{wished.length}</span>
+          </button>
+        </div>
       </header>
 
-      <nav className="tabs">
-        <button className={tab === "library" ? "on" : ""} onClick={() => setTab("library")}>
-          Bibliothèque
-        </button>
-        <button className={tab === "wish" ? "on" : ""} onClick={() => setTab("wish")}>
-          Mes souhaits ({favCount})
-        </button>
-      </nav>
-
-      {tab === "wish" && (
-        <div className="total">
-          <span>Total estimé</span>
-          <strong>{total.toFixed(2).replace(".", ",")} €</strong>
-        </div>
-      )}
-
-      <div className="filters">
+      <div className="toolbar">
         <input type="search" placeholder="Rechercher un jeu" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <select value={genre} onChange={(e) => setGenre(e.target.value)}>
+        <select value={genre} onChange={(e) => setGenre(e.target.value)} aria-label="Genre">
           <option value="">Tous les genres</option>
           {genres.map((g) => (
             <option key={g}>{g}</option>
           ))}
         </select>
-        <select value={sort} onChange={(e) => setSort(e.target.value)}>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Tri">
           <option value="recent">Plus récents</option>
           <option value="name">Nom A à Z</option>
           <option value="price">Prix décroissant</option>
         </select>
       </div>
 
-      {error && <p className="empty">{error}</p>}
-      {!error && list.length === 0 && (
-        <p className="empty">{tab === "wish" ? "Aucun souhait. Clique sur le cœur d’un jeu dans la bibliothèque." : "Aucun jeu trouvé."}</p>
-      )}
-
-      <section className="grid">
-        {list.slice(0, shown).map((g) => (
-          <article key={g.id} className="card">
-            <div className="cover">
-              {g.c ? <img src={COVER(g.c)} alt={g.n} loading="lazy" /> : <div className="noimg">{g.n}</div>}
-              <button
-                className={"heart" + (favs[g.id] ? " on" : "")}
-                aria-label={favs[g.id] ? "Retirer des souhaits" : "Ajouter aux souhaits"}
-                onClick={() => setFavs({ ...favs, [g.id]: !favs[g.id] })}
-              >
-                {favs[g.id] ? "♥" : "♡"}
-              </button>
+      <main>
+        {tab === "wish" && wished.length > 0 && (
+          <div className="total">
+            <div>
+              <span className="lbl">Budget estimé</span>
+              <strong>{eur.format(total)}</strong>
             </div>
-            <h2>{g.n}</h2>
-            <p className="meta">
-              {g.g}
-              {g.y ? `, ${g.y}` : ""}
+            <p>
+              {wished.length} jeu{wished.length > 1 ? "x" : ""}
+              {missing > 0 ? ` dont ${missing} sans prix` : ""}
             </p>
-            {favs[g.id] && (
-              <label className="price">
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="Prix"
-                  value={prices[g.id] ?? ""}
-                  onChange={(e) => setPrices({ ...prices, [g.id]: e.target.value })}
-                />
-                €
-              </label>
-            )}
-          </article>
-        ))}
-      </section>
+          </div>
+        )}
 
-      {shown < list.length && (
-        <button className="more" onClick={() => setShown(shown + STEP)}>
-          Afficher plus ({list.length - shown} restants)
-        </button>
-      )}
-    </main>
+        {error && <p className="empty">{error}</p>}
+        {!error && list.length === 0 && (
+          <p className="empty">
+            {tab === "wish" ? "Aucun souhait pour l’instant. Clique sur le cœur d’un jeu dans la bibliothèque." : "Aucun jeu trouvé."}
+          </p>
+        )}
+
+        <section className="grid">
+          {list.slice(0, shown).map((g) => {
+            const { base, promo, price } = info(g);
+            return (
+              <article key={g.id} className="card">
+                <div className="cover">
+                  {g.c ? <img src={COVER(g.c)} alt={g.n} loading="lazy" /> : <div className="noimg">{g.n}</div>}
+                  {price != null && <span className={"badge" + (promo ? " promo" : "")}>{promo ? "Promo " : ""}{eur.format(price)}</span>}
+                  <button
+                    className={"heart" + (favs[g.id] ? " on" : "")}
+                    aria-label={favs[g.id] ? "Retirer des souhaits" : "Ajouter aux souhaits"}
+                    onClick={() => setFavs({ ...favs, [g.id]: !favs[g.id] })}
+                  >
+                    {favs[g.id] ? "♥" : "♡"}
+                  </button>
+                </div>
+                <h2>{g.n}</h2>
+                <p className="meta">
+                  {g.g}
+                  {g.y ? `, ${g.y}` : ""}
+                </p>
+                {favs[g.id] && (
+                  <label className="price">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder={base != null ? String(base) : "Prix"}
+                      value={custom[g.id] ?? ""}
+                      onChange={(e) => setCustom({ ...custom, [g.id]: e.target.value })}
+                      aria-label={`Prix de ${g.n}`}
+                    />
+                    €
+                  </label>
+                )}
+              </article>
+            );
+          })}
+        </section>
+
+        {shown < list.length && (
+          <button className="more" onClick={() => setShown(shown + STEP)}>
+            Afficher plus ({list.length - shown} restants)
+          </button>
+        )}
+      </main>
+    </>
   );
 }
