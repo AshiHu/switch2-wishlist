@@ -3,10 +3,11 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "0 5 * * 1" # tous les lundis : met à jour les prix
+    - cron: "0 5 * * 1" # chaque lundi : prix
+    - cron: "0 3 1 * *" # le 1er de chaque mois : catalogue IGDB + prix
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 jobs:
@@ -20,10 +21,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install
+          cache: npm
+      - run: npm ci
+      - name: Mettre à jour le catalogue IGDB
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 3 1 * *'
+        env:
+          IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
+          IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
+        run: |
+          if [ -n "$IGDB_CLIENT_ID" ] && [ -n "$IGDB_CLIENT_SECRET" ]; then
+            node scripts/fetch-games.mjs
+          else
+            echo "Clés IGDB absentes : le catalogue existant est conservé."
+          fi
       - name: Mettre à jour les prix
-        run: npm run fetch-prices
+        if: github.event_name != 'push'
+        run: node scripts/fetch-prices.mjs
         continue-on-error: true
+      - name: Enregistrer les données mises à jour
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/games.json public/prices.json data/steam-ids.json
+          git diff --cached --quiet || (git commit -m "Mise à jour des données" && git push)
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

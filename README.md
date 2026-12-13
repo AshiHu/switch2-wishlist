@@ -1,30 +1,24 @@
-# Ma wishlist Switch 2
+# Ma wishlist de jeux
 
-Grille de jaquettes (style Letterboxd) de tous les jeux Switch 2, avec favoris et total estimé.
+Grille de jaquettes (style Letterboxd) de tous les jeux IGDB, toutes plateformes : PC, PlayStation, Xbox, Nintendo, mobile et anciennes consoles.
+Filtres : plateforme, genre, déjà sortis / prochaines sorties. Favoris, prix automatiques et total estimé.
 
-## 1. Installer
-```
-npm install
-```
+## Mise en route
+1. `npm install`
+2. Copie `.env.example` en `.env` et renseigne ton Client ID / Client Secret Twitch (dev.twitch.tv/console).
+3. `npm run fetch-games` : télécharge tout le catalogue IGDB (plusieurs minutes). Crée `public/games.json` et `data/steam-ids.json`.
+   Test rapide : `IGDB_LIMIT=2000 npm run fetch-games` (sous PowerShell : `$env:IGDB_LIMIT=2000; npm run fetch-games`).
+4. `npm run fetch-prices` : prix Nintendo eShop (France) et Steam (France). Prévoir 20 à 30 minutes à cause de la limite de requêtes de Steam. Un jeu sans prix trouvé n'affiche rien.
+5. `npm run dev` pour voir le site en local.
 
-## 2. Récupérer les jeux (une fois, puis quand tu veux mettre à jour)
-1. Va sur https://dev.twitch.tv/console, crée une application (catégorie « Application Integration »), puis génère un « Client Secret ».
-2. Copie `.env.example` en `.env` et colle ton Client ID et ton Client Secret.
-3. Lance :
-```
-npm run fetch-games
-```
-Cela crée `public/games.json` (noms, genres, identifiants de jaquettes).
+## Mise en ligne (GitHub Pages)
+`git add .`, `git commit -m "..."`, `git push`. Le déploiement ne télécharge rien au moment d'un push : il publie les fichiers du dépôt.
 
-## 3. Tester en local
-```
-npm run dev
-```
+## Mises à jour automatiques
+- Chaque lundi : les prix sont mis à jour.
+- Le 1er de chaque mois : le catalogue IGDB est mis à jour, à condition d'ajouter `IGDB_CLIENT_ID` et `IGDB_CLIENT_SECRET` dans Settings, Secrets and variables, Actions du dépôt.
+- Les fichiers mis à jour sont enregistrés dans le dépôt par le workflow.
 
-## 4. Mettre en ligne sur GitHub Pages
-1. Crée un dépôt GitHub et envoie le projet (`games.json` doit être inclus, `.env` ne l’est pas).
-2. Dans le dépôt : Settings, Pages, Source : « GitHub Actions ».
-3. À chaque `git push` sur `main`, le site se met à jour tout seul.
-
-## Prix
-IGDB ne fournit pas de prix. Tu les saisis toi-même sur chaque jeu en souhait (sauvegardés dans ton navigateur).
+## Sources et limites
+- Catalogue : IGDB (jaquettes, noms, genres, dates, plateformes).
+- Prix : moteur de recherche public de la boutique Nintendo Europe et API publique de la boutique Steam, toutes deux non documentées officiellement et susceptibles de changer. Aucune source gratuite ne couvre PlayStation, Xbox ou les magasins de clés.

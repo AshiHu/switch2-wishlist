@@ -66,8 +66,9 @@ main { padding-top: 20px; padding-bottom: 72px; }
 .card:hover .cover { transform: translateY(-3px); box-shadow: 0 8px 18px rgba(0, 0, 0, 0.25); }
 .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .noimg { height: 100%; display: grid; place-items: center; padding: 10px; text-align: center; font-weight: 700; color: var(--mut); }
+.badges { position: absolute; left: 6px; bottom: 6px; right: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .badge {
-  position: absolute; left: 6px; bottom: 6px; padding: 3px 9px; border-radius: 999px;
+  padding: 3px 9px; border-radius: 999px;
   background: rgba(20, 20, 24, 0.85); color: #fff; font-size: 0.8rem; font-weight: 700;
 }
 .badge.promo { background: var(--red); }
@@ -86,4 +87,15 @@ main { padding-top: 20px; padding-bottom: 72px; }
 @media (prefers-reduced-motion: reduce) {
   .cover, .tabs button { transition: none; }
   .card:hover .cover { transform: none; }
+}
+.release-badge {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(0, 120, 184, 0.94);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
 }
