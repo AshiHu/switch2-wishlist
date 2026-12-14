@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 
 const COVER = (id) => `https://images.igdb.com/igdb/image/upload/t_cover_big/${id}.jpg`;
 const STEP = 120;
@@ -41,6 +41,84 @@ function Logo() {
   );
 }
 
+const detailCache = new Map();
+function loadDetails(id) {
+  const k = Math.floor(id / 1000);
+  if (!detailCache.has(k)) {
+    detailCache.set(k, fetch(`./details/${k}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+  }
+  return detailCache.get(k).then((chunk) => chunk[id] ?? null);
+}
+
+const tier = (n) => (n >= 75 ? "good" : n >= 50 ? "mid" : "bad");
+
+function GameModal({ g, meta, inf, fav, onFav, onClose }) {
+  const [det, setDet] = useState(undefined);
+  useEffect(() => {
+    let on = true;
+    setDet(undefined);
+    loadDetails(g.id).then((d) => on && setDet(d));
+    return () => {
+      on = false;
+    };
+  }, [g.id]);
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  const q = encodeURIComponent(g.n);
+  const genres = g.g.map((x) => meta.genres[x]).filter(Boolean).join(", ");
+  const plats = g.p.map((x) => meta.platforms[x]?.[0]).filter(Boolean).join(", ");
+  const [summary, cs, cc, us, uc] = det || ["", 0, 0, 0, 0];
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={g.n} onClick={(e) => e.stopPropagation()}>
+        <button className="close" onClick={onClose} aria-label="Fermer" autoFocus>×</button>
+        <div className="modal-cover">{g.c ? <img src={COVER(g.c)} alt={g.n} /> : <div className="noimg">{g.n}</div>}</div>
+        <div className="modal-info">
+          <h2>{g.n}</h2>
+          <p className="meta">
+            {g.d ? `${isUpcoming(g) ? "Sortie le " : "Sorti le "}${fmtDate(g.d)}` : "Date de sortie inconnue"}
+            {genres ? ` · ${genres}` : ""}
+          </p>
+          {plats && <p className="meta">{plats}</p>}
+
+          <div className="scores">
+            {g.s > 0 && <div className={`score big ${tier(g.s)}`}>{g.s}</div>}
+            <div>
+              {cs > 0 && <p>Presse : <b>{cs}/100</b> <span className="meta">({cc} avis)</span></p>}
+              {us > 0 && <p>Joueurs : <b>{us}/100</b> <span className="meta">({uc} votes)</span></p>}
+              {!g.s && !cs && !us && <p className="meta">Pas encore de note.</p>}
+            </div>
+          </div>
+
+          {det === undefined ? <p className="meta">Chargement…</p> : <p className="desc">{summary || "Aucune description disponible pour ce jeu."}</p>}
+          {summary && <p className="meta small">Description en anglais, source IGDB.</p>}
+
+          <div className="prices">
+            {inf.manual && <span className="badge">Mon prix {money(inf.price)}</span>}
+            {!inf.manual && inf.stores.map((x) => <span key={x.k} className={"badge" + (x.d != null ? " promo" : "")}>{STORE[x.k]} {money(x.d ?? x.p)}</span>)}
+          </div>
+          <div className="links">
+            <button className={"fav" + (fav ? " on" : "")} onClick={onFav}>{fav ? "♥ Dans mes souhaits" : "♡ Ajouter aux souhaits"}</button>
+            <a href={`https://www.metacritic.com/search/${q}/`} target="_blank" rel="noreferrer">Metacritic</a>
+            <a href={`https://www.instant-gaming.com/fr/rechercher/?q=${q}`} target="_blank" rel="noreferrer">Instant Gaming</a>
+            <a href={`https://www.amazon.fr/s?k=${q}`} target="_blank" rel="noreferrer">Amazon</a>
+            <a href={`https://www.dealabs.com/search?q=${q}`} target="_blank" rel="noreferrer">Dealabs</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [games, setGames] = useState([]);
   const [meta, setMeta] = useState({ genres: {}, platforms: {} });
@@ -55,6 +133,8 @@ export default function App() {
   const [release, setRelease] = useState("all");
   const [sort, setSort] = useState("recent");
   const [shown, setShown] = useState(STEP);
+  const [open, setOpen] = useState(null);
+  const close = useCallback(() => setOpen(null), []);
   const dq = useDeferredValue(query);
 
   useEffect(() => {
@@ -66,7 +146,7 @@ export default function App() {
       .then((j) => {
         if (!j || j.v !== 2) throw new Error("ancien format");
         setMeta({ genres: j.genres, platforms: j.platforms });
-        setGames(j.games.map((r) => ({ id: r[0], n: r[1], nl: r[1].toLowerCase(), g: r[2], c: r[3], d: r[4], p: r[5] })));
+        setGames(j.games.map((r) => ({ id: r[0], n: r[1], nl: r[1].toLowerCase(), g: r[2], c: r[3], d: r[4], p: r[5], s: r[6] || 0 })));
       })
       .catch(() => setError("Impossible de charger games.json. Lance « npm run fetch-games » (nouveau format)."));
     fetch("./prices.json")
@@ -134,6 +214,7 @@ export default function App() {
       if (release === "unknown" && g.d) return false;
       return !q || g.nl.includes(q);
     });
+    if (sort === "score") out.sort((a, b) => b.s - a.s);
     if (sort === "price") out.sort((a, b) => (info(b).price ?? -1) - (info(a).price ?? -1));
     if (sort === "upcoming") {
       const key = (g) => (!g.d ? 9e9 : g.d > TODAY ? g.d : 4e7 - g.d);
@@ -211,6 +292,7 @@ export default function App() {
         <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Tri">
           <option value="recent">Sorties les plus récentes</option>
           <option value="upcoming">Prochaines sorties d’abord</option>
+          <option value="score">Mieux notés</option>
           <option value="name">Nom A à Z</option>
           <option value="price">Prix décroissant</option>
         </select>
@@ -243,8 +325,11 @@ export default function App() {
             return (
               <article key={g.id} className="card">
                 <div className="cover">
-                  {g.c ? <img src={COVER(g.c)} alt={g.n} loading="lazy" /> : <div className="noimg">{g.n}</div>}
+                  <button className="open" onClick={() => setOpen(g)} aria-label={`Détails de ${g.n}`}>
+                    {g.c ? <img src={COVER(g.c)} alt="" loading="lazy" /> : <div className="noimg">{g.n}</div>}
+                  </button>
                   {isUpcoming(g) && <span className="release-badge">À venir</span>}
+                  {g.s > 0 && <span className={`score ${tier(g.s)}`} title="Note moyenne (presse et joueurs)">{g.s}</span>}
                   <div className="badges">
                     {manual && price != null && <span className="badge">Mon prix {money(price)}</span>}
                     {!manual &&
@@ -262,7 +347,7 @@ export default function App() {
                     {favs[g.id] ? "♥" : "♡"}
                   </button>
                 </div>
-                <h2>{g.n}</h2>
+                <h2><button className="titlebtn" onClick={() => setOpen(g)}>{g.n}</button></h2>
                 <p className="meta">
                   {label(g) || "Plateforme inconnue"}
                   {genreName ? ` · ${genreName}` : ""}
@@ -293,6 +378,7 @@ export default function App() {
           </button>
         )}
       </main>
+      {open && <GameModal g={open} meta={meta} inf={info(open)} fav={!!favs[open.id]} onFav={() => setFavs({ ...favs, [open.id]: !favs[open.id] })} onClose={close} />}
     </>
   );
 }

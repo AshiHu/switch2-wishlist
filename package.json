@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "fetch-games": "node --env-file=.env scripts/fetch-games.mjs",
-    "fetch-prices": "node scripts/fetch-prices.mjs"
+    "fetch-prices": "node scripts/fetch-prices.mjs",
+    "check-game": "node --env-file=.env scripts/check-game.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

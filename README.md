@@ -11,6 +11,12 @@ Filtres : plateforme, genre, déjà sortis / prochaines sorties. Favoris, prix a
 4. `npm run fetch-prices` : prix Nintendo eShop (France) et Steam (France). Prévoir 20 à 30 minutes à cause de la limite de requêtes de Steam. Un jeu sans prix trouvé n'affiche rien.
 5. `npm run dev` pour voir le site en local.
 
+## Notes et descriptions
+`fetch-games` récupère aussi la note de chaque jeu (moyenne presse et joueurs d'IGDB) et sa description, rangée dans `public/details/`. Clique sur un jeu pour les voir, avec des liens vers Metacritic, Instant Gaming, Amazon et Dealabs.
+
+## Un jeu manque ?
+`npm run check-game -- "Fatal Frame"` interroge IGDB et indique si le jeu existe et pourquoi il est exclu du catalogue.
+
 ## Mise en ligne (GitHub Pages)
 `git add .`, `git commit -m "..."`, `git push`. Le déploiement ne télécharge rien au moment d'un push : il publie les fichiers du dépôt.
 

@@ -1,13 +1,14 @@
 // Catalogue IGDB complet, toutes plateformes (PC, PlayStation, Xbox, Nintendo, anciennes consoles…)
 // Écrit public/games.json (affiché par le site) et data/steam-ids.json (sert à chercher les prix Steam).
 // Usage : npm run fetch-games   (Node 20.6+)   |   test rapide : IGDB_LIMIT=2000 npm run fetch-games
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 
 const { IGDB_CLIENT_ID: id, IGDB_CLIENT_SECRET: secret } = process.env;
 const API = process.env.IGDB_API_URL ?? "https://api.igdb.com/v4";
 const TOKEN_URL = process.env.TWITCH_TOKEN_URL ?? "https://id.twitch.tv/oauth2/token";
 const LIMIT = Number(process.env.IGDB_LIMIT) || Infinity;
 const PAGE = 500;
+const RECENT = 1704067200; // 1er janvier 2024 : on garde aussi les jeux récents ou à venir sans jaquette
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (!id || !secret) {
@@ -57,6 +58,7 @@ const ymd = (t) => {
 
 const rows = [];
 const steam = {};
+const chunks = new Map(); // descriptions et notes détaillées, rangées par paquets de 1000 identifiants
 const usedPlatforms = new Set();
 const usedGenres = new Set();
 let last = 0;
@@ -64,14 +66,14 @@ while (rows.length < LIMIT) {
   // Pagination par identifiant : plus fiable et rapide que « offset » sur des centaines de milliers de jeux
   const batch = await igdb(
     "games",
-    `fields name,genres,cover.image_id,first_release_date,platforms,websites.url;
-     where id > ${last} & cover != null & parent_game = null & version_parent = null;
+    `fields name,genres,cover.image_id,first_release_date,platforms,websites.url,summary,total_rating,aggregated_rating,aggregated_rating_count,rating,rating_count;
+     where id > ${last} & (cover != null | first_release_date >= ${RECENT}) & parent_game = null & version_parent = null;
      sort id asc; limit ${PAGE};`
   );
   if (!batch.length) break;
   for (const g of batch) {
     last = g.id;
-     if (!g.cover?.image_id) continue;
+    if (!g.cover?.image_id && !(g.first_release_date >= RECENT)) continue; // IGDB renvoie parfois des jeux sans jaquette malgré le filtre
     const genres = g.genres ?? [];
     const platforms = g.platforms ?? [];
     genres.forEach((x) => usedGenres.add(x));
@@ -83,7 +85,15 @@ while (rows.length < LIMIT) {
         break;
       }
     }
-    rows.push([g.id, g.name, genres, g.cover.image_id, g.first_release_date ? ymd(g.first_release_date) : 0, platforms]);
+    const score = Math.round(g.total_rating ?? g.aggregated_rating ?? g.rating ?? 0);
+    rows.push([g.id, g.name, genres, g.cover?.image_id ?? "", g.first_release_date ? ymd(g.first_release_date) : 0, platforms, score]);
+    const summary = (g.summary ?? "").trim();
+    const detail = [summary.length > 600 ? summary.slice(0, 597) + "…" : summary, Math.round(g.aggregated_rating ?? 0), g.aggregated_rating_count ?? 0, Math.round(g.rating ?? 0), g.rating_count ?? 0];
+    if (summary || detail[1] || detail[3]) {
+      const k = Math.floor(g.id / 1000);
+      if (!chunks.has(k)) chunks.set(k, {});
+      chunks.get(k)[g.id] = detail;
+    }
   }
   console.log(`${rows.length} jeux récupérés…`);
   if (batch.length < PAGE) break;
@@ -101,4 +111,8 @@ for (const g of genreRows) if (usedGenres.has(g.id)) genres[g.id] = g.name;
 await mkdir("data", { recursive: true });
 await writeFile("public/games.json", JSON.stringify({ v: 2, generated: new Date().toISOString().slice(0, 10), genres, platforms, games: rows }));
 await writeFile("data/steam-ids.json", JSON.stringify(steam));
+await rm("public/details", { recursive: true, force: true });
+await mkdir("public/details", { recursive: true });
+for (const [k, obj] of chunks) await writeFile(`public/details/${k}.json`, JSON.stringify(obj));
+console.log(`${chunks.size} fichiers de descriptions écrits dans public/details`);
 console.log(`Terminé : ${rows.length} jeux, ${Object.keys(steam).length} avec une page Steam.`);
